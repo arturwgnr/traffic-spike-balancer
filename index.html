@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ARTUR_W.CLOUD — Auto Scaling Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #050709;
+      --surface: #0b0e14;
+      --border: #1a2030;
+      --cyan: #00e5ff;
+      --cyan-dim: #007a8a;
+      --magenta: #ff00aa;
+      --mag-dim: #7a0050;
+      --text: #c8d0e0;
+      --muted: #3a4455;
+      --ok: #00ff88;
+      --warn: #ffaa00;
+      --red: #ff3355;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 13px;
+      overflow: hidden;
+    }
+
+    /* Grid background */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(0,229,255,0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0,229,255,0.04) 1px, transparent 1px);
+      background-size: 48px 48px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* CRT scanlines */
+    body::after {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 3px,
+        rgba(0,0,0,0.06) 3px,
+        rgba(0,0,0,0.06) 4px
+      );
+      pointer-events: none;
+      z-index: 999;
+    }
+
+    /* NAV */
+    nav {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      height: 44px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 20px;
+      gap: 24px;
+      z-index: 100;
+    }
+
+    nav .logo {
+      color: var(--cyan);
+      letter-spacing: 0.12em;
+      font-size: 14px;
+    }
+
+    nav .sep { color: var(--muted); }
+
+    nav .region {
+      color: var(--muted);
+      font-size: 12px;
+      letter-spacing: 0.08em;
+    }
+
+    nav .status-dot {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    nav .status-dot::before {
+      content: '';
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 6px var(--ok);
+      animation: blink 2s ease-in-out infinite;
+    }
+
+    /* MAIN LAYOUT */
+    main {
+      position: fixed;
+      top: 44px; bottom: 0; left: 0; right: 0;
+      display: grid;
+      grid-template-columns: 240px 1fr;
+      z-index: 1;
+    }
+
+    /* LEFT PANEL */
+    .left-panel {
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 20px 16px;
+      gap: 28px;
+      overflow-y: auto;
+    }
+
+    .panel-label {
+      font-size: 10px;
+      letter-spacing: 0.2em;
+      color: var(--muted);
+      text-transform: uppercase;
+      margin-bottom: 12px;
+    }
+
+    #scanBtn {
+      width: 100%;
+      padding: 14px 0;
+      background: transparent;
+      border: 1px solid var(--cyan-dim);
+      color: var(--cyan);
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 14px;
+      letter-spacing: 0.25em;
+      cursor: pointer;
+      transition: border-color 0.2s, color 0.2s;
+      box-shadow: 0 0 12px rgba(0,229,255,0.15), inset 0 0 12px rgba(0,229,255,0.04);
+      animation: btnPulse 3s ease-in-out infinite;
+    }
+
+    #scanBtn:hover:not(:disabled) {
+      border-color: var(--cyan);
+      box-shadow: 0 0 24px rgba(0,229,255,0.35), inset 0 0 16px rgba(0,229,255,0.08);
+    }
+
+    #scanBtn:disabled {
+      cursor: not-allowed;
+      animation: none;
+      color: var(--muted);
+      border-color: var(--muted);
+      box-shadow: none;
+    }
+
+    .spinner {
+      display: inline-block;
+      width: 12px; height: 12px;
+      border: 2px solid var(--muted);
+      border-top-color: var(--cyan);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      vertical-align: middle;
+      margin-right: 8px;
+    }
+
+    .az-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      margin-bottom: 6px;
+      background: var(--bg);
+    }
+
+    .az-row .az-name { color: var(--muted); font-size: 12px; }
+    .az-row .az-name.az-a { color: var(--cyan); }
+    .az-row .az-name.az-b { color: var(--magenta); }
+    .az-row .az-count { font-size: 18px; color: var(--text); }
+
+    .az-bar {
+      height: 2px;
+      background: var(--border);
+      margin-top: 4px;
+      border-radius: 1px;
+      overflow: hidden;
+    }
+
+    .az-bar-fill {
+      height: 100%;
+      border-radius: 1px;
+      transition: width 0.5s ease;
+    }
+
+    .az-bar-fill.az-a { background: var(--cyan); }
+    .az-bar-fill.az-b { background: var(--magenta); }
+
+    .az-dominant {
+      margin-top: 12px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .az-dominant span { color: var(--cyan); }
+
+    /* RIGHT PANEL */
+    .right-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      padding: 20px;
+      overflow: hidden;
+    }
+
+    .box {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      position: relative;
+    }
+
+    .box::before {
+      content: '';
+      display: block;
+      height: 2px;
+      background: var(--cyan);
+      position: absolute;
+      top: -1px; left: -1px; right: -1px;
+    }
+
+    .box-header {
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--border);
+      font-size: 10px;
+      letter-spacing: 0.2em;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .corner-tl { color: var(--cyan-dim); margin-right: 4px; }
+    .corner-tr { color: var(--cyan-dim); margin-left: auto; }
+
+    .live-box { flex-shrink: 0; }
+
+    .live-content {
+      padding: 18px 20px;
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+    }
+
+    .live-field-label {
+      font-size: 10px;
+      letter-spacing: 0.15em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    .live-field-value {
+      font-size: 16px;
+      color: var(--text);
+      letter-spacing: 0.05em;
+    }
+
+    .live-field-value.cyan { color: var(--cyan); }
+
+    .status-indicator {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+    }
+
+    .status-indicator::before {
+      content: '●';
+      color: inherit;
+      text-shadow: 0 0 8px currentColor;
+    }
+
+    @keyframes flicker {
+      0%   { opacity: 1; }
+      10%  { opacity: 0.1; }
+      15%  { opacity: 1; }
+      25%  { opacity: 0.3; }
+      30%  { opacity: 1; }
+      70%  { opacity: 1; }
+      75%  { opacity: 0.5; }
+      80%  { opacity: 1; }
+      90%  { opacity: 0.8; }
+      100% { opacity: 1; }
+    }
+
+    .flicker { animation: flicker 0.6s ease-out; }
+
+    /* ERROR BOX */
+    .error-box {
+      flex-shrink: 0;
+      display: none;
+    }
+
+    .error-box.active { display: block; }
+
+    .error-box::before { background: var(--magenta); }
+
+    .error-content {
+      padding: 16px 20px;
+    }
+
+    .err-title {
+      font-size: 14px;
+      letter-spacing: 0.1em;
+      color: var(--red);
+      margin-bottom: 10px;
+    }
+
+    .err-body {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.7;
+    }
+
+    @keyframes glitch {
+      /* burst 1 — arranque rápido */
+      0%    { transform: translate(0);          clip-path: none; }
+      1.5%  { transform: translate(-2px, 1px);  clip-path: inset(8% 0 72% 0); }
+      3%    { transform: translate(1px, -1px);  clip-path: inset(58% 0 12% 0); }
+      4.5%  { transform: translate(-1px, 0);    clip-path: inset(25% 0 55% 0); }
+      6%    { transform: translate(0);          clip-path: none; }
+      /* silêncio longo */
+      58%   { transform: translate(0);          clip-path: none; }
+      /* burst 2 — glitch mais curto */
+      59.5% { transform: translate(1px, -1px);  clip-path: inset(15% 0 65% 0); }
+      61%   { transform: translate(-1px, 1px);  clip-path: inset(48% 0 30% 0); }
+      62.5% { transform: translate(0);          clip-path: none; }
+      /* silêncio até loop */
+      100%  { transform: translate(0);          clip-path: none; }
+    }
+
+    .glitch { animation: glitch 6s steps(1) infinite; }
+
+    /* HISTORY */
+    .history-box {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .history-list {
+      flex: 1;
+      overflow-y: auto;
+    }
+
+    .history-list::-webkit-scrollbar { width: 4px; }
+    .history-list::-webkit-scrollbar-track { background: var(--bg); }
+    .history-list::-webkit-scrollbar-thumb { background: var(--border); }
+
+    .history-row {
+      display: flex;
+      align-items: center;
+      padding: 9px 16px;
+      border-left: 3px solid transparent;
+      gap: 10px;
+      font-size: 12px;
+    }
+
+    .history-row:nth-child(odd)  { background: var(--bg); }
+    .history-row:nth-child(even) { background: var(--surface); }
+    .history-row.latest { border-left-color: var(--cyan); }
+
+    .history-time { color: var(--muted); min-width: 68px; }
+    .history-id   { color: var(--text); flex: 1; letter-spacing: 0.03em; }
+    .history-sep  { color: var(--muted); }
+
+    .az-badge {
+      font-size: 10px;
+      padding: 2px 8px;
+      border: 1px solid;
+      letter-spacing: 0.1em;
+    }
+
+    .az-badge.az-a {
+      color: var(--cyan);
+      border-color: var(--cyan-dim);
+      background: rgba(0,229,255,0.05);
+    }
+
+    .az-badge.az-b {
+      color: var(--magenta);
+      border-color: var(--mag-dim);
+      background: rgba(255,0,170,0.05);
+    }
+
+    .az-badge.az-other {
+      color: var(--warn);
+      border-color: #7a5500;
+      background: rgba(255,170,0,0.05);
+    }
+
+    .history-empty {
+      padding: 24px 16px;
+      color: var(--muted);
+      font-size: 12px;
+      letter-spacing: 0.08em;
+    }
+
+    @keyframes btnPulse {
+      0%, 100% { box-shadow: 0 0 8px rgba(0,229,255,0.1), inset 0 0 8px rgba(0,229,255,0.02); }
+      50%       { box-shadow: 0 0 20px rgba(0,229,255,0.3), inset 0 0 14px rgba(0,229,255,0.06); }
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.3; }
+    }
+  </style>
+</head>
+<body>
+
+  <nav>
+    <span class="logo">ARTUR_W.CLOUD</span>
+    <span class="sep">·</span>
+    <span class="region">eu-west-1</span>
+    <span class="status-dot">INFRA ONLINE</span>
+  </nav>
+
+  <main>
+
+    <!-- LEFT: scan control + AZ counters -->
+    <div class="left-panel">
+
+      <div>
+        <div class="panel-label">// scan control</div>
+        <button id="scanBtn">SCAN</button>
+      </div>
+
+      <div>
+        <div class="panel-label">// az distribution</div>
+
+        <div class="az-row">
+          <span class="az-name az-a">eu-west-1a</span>
+          <span class="az-count" id="countA">0</span>
+        </div>
+        <div class="az-bar"><div class="az-bar-fill az-a" id="barA" style="width:0%"></div></div>
+
+        <div class="az-row" style="margin-top:10px">
+          <span class="az-name az-b">eu-west-1b</span>
+          <span class="az-count" id="countB">0</span>
+        </div>
+        <div class="az-bar"><div class="az-bar-fill az-b" id="barB" style="width:0%"></div></div>
+
+        <div class="az-dominant" id="azDominant">DOMINANT: <span>—</span></div>
+      </div>
+
+    </div>
+
+    <!-- RIGHT: live instance + error + history -->
+    <div class="right-panel">
+
+      <div class="box live-box" id="liveBox">
+        <div class="box-header">
+          <span class="corner-tl">┌</span>
+          LIVE INSTANCE
+          <span class="corner-tr">┐</span>
+        </div>
+        <div class="live-content">
+          <div>
+            <div class="live-field-label">INSTANCE ID</div>
+            <div class="live-field-value cyan" id="liveId">—</div>
+          </div>
+          <div>
+            <div class="live-field-label">AVAIL. ZONE</div>
+            <div class="live-field-value" id="liveAz">—</div>
+          </div>
+          <div>
+            <div class="live-field-label">STATUS</div>
+            <div class="live-field-value status-indicator" id="liveStatus"
+                 style="color: var(--muted)">AWAITING</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="box error-box" id="errorBox"
+           style="border-color: var(--red);">
+        <div class="box-header" style="color: var(--red); border-color: var(--red);">
+          <span class="corner-tl" style="color: var(--mag-dim);">┌</span>
+          SYSTEM ERROR
+          <span class="corner-tr" style="color: var(--mag-dim);">┐</span>
+        </div>
+        <div class="error-content">
+          <div class="err-title">⚠ <span id="errCode">CORS_POLICY_VIOLATION</span></div>
+          <div class="err-body" id="errMsg">
+            Origin blocked by target server.<br>
+            Configure ALB CORS headers or test<br>
+            from the same origin as the ALB.
+          </div>
+        </div>
+      </div>
+
+      <div class="box history-box">
+        <div class="box-header">
+          <span class="corner-tl">┌</span>
+          SCAN HISTORY
+          <span id="histCount" style="color: var(--cyan); margin-left: 4px;"></span>
+          <span class="corner-tr">┐</span>
+        </div>
+        <div class="history-list" id="historyList">
+          <div class="history-empty">// no scans yet — press SCAN to begin</div>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <script>
+    // ─────────────────────────────────────────────────────────────
+    //  UPDATE THIS WITH YOUR TERRAFORM ALB DNS OUTPUT
+    // ─────────────────────────────────────────────────────────────
+    const ALB_ENDPOINT = 'http://<YOUR-ALB-DNS-HERE>';
+    // ─────────────────────────────────────────────────────────────
+
+    const MAX_HISTORY = 20;
+
+    let scanHistory = [];
+    let azCounts    = {};
+
+    const scanBtn     = document.getElementById('scanBtn');
+    const liveId      = document.getElementById('liveId');
+    const liveAz      = document.getElementById('liveAz');
+    const liveStatus  = document.getElementById('liveStatus');
+    const errorBox    = document.getElementById('errorBox');
+    const errCode     = document.getElementById('errCode');
+    const errMsg      = document.getElementById('errMsg');
+    const historyList = document.getElementById('historyList');
+    const histCount   = document.getElementById('histCount');
+    const countA      = document.getElementById('countA');
+    const countB      = document.getElementById('countB');
+    const barA        = document.getElementById('barA');
+    const barB        = document.getElementById('barB');
+    const azDominant  = document.getElementById('azDominant');
+
+    function fmtTime(d) {
+      return [d.getHours(), d.getMinutes(), d.getSeconds()]
+        .map(n => String(n).padStart(2, '0')).join(':');
+    }
+
+    function azBadgeClass(az) {
+      if (az.endsWith('1a')) return 'az-a';
+      if (az.endsWith('1b')) return 'az-b';
+      return 'az-other';
+    }
+
+    function renderHistory() {
+      if (scanHistory.length === 0) {
+        historyList.innerHTML = '<div class="history-empty">// no scans yet — press SCAN to begin</div>';
+        histCount.textContent = '';
+        return;
+      }
+      histCount.textContent = `[${scanHistory.length}/${MAX_HISTORY}]`;
+      historyList.innerHTML = scanHistory.map((e, i) => `
+        <div class="history-row ${i === 0 ? 'latest' : ''}">
+          <span class="history-time">[${e.time}]</span>
+          <span class="history-id">${e.instanceId}</span>
+          <span class="history-sep">·</span>
+          <span class="az-badge ${azBadgeClass(e.az)}">${e.az}</span>
+        </div>`).join('');
+    }
+
+    function updateAzCounters() {
+      const a = azCounts['eu-west-1a'] || 0;
+      const b = azCounts['eu-west-1b'] || 0;
+      const total = a + b;
+
+      countA.textContent = a;
+      countB.textContent = b;
+
+      if (total > 0) {
+        barA.style.width = Math.round((a / total) * 100) + '%';
+        barB.style.width = Math.round((b / total) * 100) + '%';
+        let dom;
+        if (a > b)      dom = '<span>eu-west-1a</span>';
+        else if (b > a) dom = '<span style="color:var(--magenta)">eu-west-1b</span>';
+        else            dom = '<span>BALANCED</span>';
+        azDominant.innerHTML = 'DOMINANT: ' + dom;
+      }
+    }
+
+    function showSuccess(instanceId, az) {
+      errorBox.classList.remove('active');
+      errorBox.classList.remove('glitch');
+
+      liveId.textContent = instanceId;
+      liveAz.textContent = az;
+      liveStatus.textContent = 'ACTIVE';
+      liveStatus.style.color = 'var(--ok)';
+
+      liveId.classList.remove('flicker');
+      void liveId.offsetWidth;
+      liveId.classList.add('flicker');
+    }
+
+    function showError(code, msg) {
+      errorBox.classList.add('active');
+      errorBox.classList.add('glitch');
+      errCode.textContent = code;
+      errMsg.innerHTML = msg;
+      liveStatus.textContent = 'UNREACHABLE';
+      liveStatus.style.color = 'var(--red)';
+    }
+
+    function setScanning(active) {
+      scanBtn.disabled = active;
+      scanBtn.innerHTML = active
+        ? '<span class="spinner"></span>SCANNING...'
+        : 'SCAN';
+    }
+
+    async function doScan() {
+      setScanning(true);
+      try {
+        const res = await fetch(ALB_ENDPOINT, { mode: 'cors' });
+        if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { kind: 'http' });
+
+        const text = await res.text();
+        const match = text.match(/Instance ID:\s*(i-\S+).*?Zona \(AZ\):\s*(\S+)/);
+        if (!match) throw Object.assign(new Error('Unexpected response format'), { kind: 'parse' });
+
+        const instanceId = match[1];
+        const az         = match[2];
+
+        showSuccess(instanceId, az);
+
+        scanHistory.unshift({ instanceId, az, time: fmtTime(new Date()) });
+        if (scanHistory.length > MAX_HISTORY) scanHistory.length = MAX_HISTORY;
+        azCounts[az] = (azCounts[az] || 0) + 1;
+
+        renderHistory();
+        updateAzCounters();
+
+      } catch (err) {
+        const isCors =
+          err instanceof TypeError ||
+          /cors|failed to fetch|network/i.test(err.message);
+
+        if (isCors) {
+          showError(
+            'CORS_POLICY_VIOLATION',
+            'Origin blocked by target server.<br>Configure ALB CORS headers or test<br>from the same origin as the ALB.'
+          );
+        } else if (err.kind === 'parse') {
+          showError(
+            'PARSE_ERROR',
+            'Could not parse server response.<br>Verify ALB_ENDPOINT points to the correct target.'
+          );
+        } else {
+          showError(
+            'REQUEST_FAILED',
+            `HTTP error or network failure.<br><span style="color:var(--muted)">${err.message}</span>`
+          );
+        }
+      } finally {
+        setScanning(false);
+      }
+    }
+
+    scanBtn.addEventListener('click', doScan);
+  </script>
+</body>
+</html>

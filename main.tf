@@ -30,12 +30,14 @@ resource "aws_subnet" "main_sub_1" {
   vpc_id = aws_vpc.main_vpc.id
   cidr_block = "10.0.1.0/24"
   availability_zone = "eu-west-1a"
+  map_public_ip_on_launch = true
 }
 
 resource "aws_subnet" "main_sub_2" {
   vpc_id = aws_vpc.main_vpc.id
   cidr_block = "10.0.2.0/24"
   availability_zone = "eu-west-1b"
+   map_public_ip_on_launch = true
 }
 
 #Internet Gateway
@@ -190,4 +192,67 @@ resource "aws_cloudwatch_metric_alarm" "low_cpu_messenger" {
   alarm_description = "This metric monitors cpu utilization"
   alarm_actions = [aws_autoscaling_policy.ragnarok_scale_in.arn]
 
+}
+
+# Cria o balde (Bucket) no S3 para o Frontend
+resource "aws_s3_bucket" "cyber_front" {
+  bucket = "wizard-cyberpunk-dashboard-2026" # Escolha um nome unico globalmente
+}
+
+# Configura o S3 para se comportar como um servidor web de arquivos estaticos
+resource "aws_s3_bucket_website_configuration" "front_config" {
+  bucket = aws_s3_bucket.cyber_front.id
+
+  index_document {
+    suffix = "index.html"
+  }
+}
+
+# Faz o upload automatico do seu index.html para dentro do bucket
+resource "aws_s3_object" "upload_front" {
+  bucket       = aws_s3_bucket.cyber_front.id
+  key          = "index.html"
+  source       = "${path.module}/index.html"
+  content_type = "text/html"
+}
+
+# Permissões públicas para o Bucket S3 do Frontend Cyberpunk
+resource "aws_s3_bucket_public_access_block" "front_public_block" {
+  bucket = aws_s3_bucket.cyber_front.id
+
+  block_public_acls       = false
+  block_public_policy     = false
+  ignore_public_acls      = false
+  restrict_public_buckets = false
+}
+
+resource "aws_s3_bucket_policy" "allow_public_access" {
+  bucket     = aws_s3_bucket.cyber_front.id
+  depends_on = [aws_s3_bucket_public_access_block.front_public_block]
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "PublicReadGetObject"
+        Effect    = "Allow"
+        Principal = "*"
+        Action    = "s3:GetObject"
+        Resource  = "${aws_s3_bucket.cyber_front.arn}/*"
+      }
+    ]
+  })
+}
+
+# ==========================================
+# OUTPUTS - EXIBIÇÃO NO TERMINAL
+# ==========================================
+output "backend_load_balancer_url" {
+  description = "URL do balanceador (Cole no JavaScript do seu index.html)"
+  value       = "http://${aws_lb.wizard_balancer.dns_name}"
+}
+
+output "frontend_cyberpunk_url" {
+  description = "A URL ONLINE do seu painel Cyberpunk para abrir no navegador"
+  value       = "http://${aws_s3_bucket_website_configuration.front_config.website_endpoint}"
 }
